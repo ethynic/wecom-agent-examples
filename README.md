@@ -13,7 +13,13 @@
 
 ## 先跑一个离线示例
 
-已安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git 的用户，运行下面三行。uv 会准备 Python 和依赖。
+只想试用，且已装好 uv？一条命令即可运行发布版，无需克隆仓库。
+
+```bash
+uvx --from https://github.com/ethynic/wecom-agent-examples/releases/download/v0.1.0/wecom_agent_examples-0.1.0-py3-none-any.whl wecom demo
+```
+
+要继续配置和修改代码，已安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git 的用户，运行下面三行。uv 会准备 Python 和依赖。
 
 ```bash
 git clone https://github.com/ethynic/wecom-agent-examples.git

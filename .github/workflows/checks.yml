@@ -21,3 +21,11 @@ jobs:
       - run: uv run --locked ruff check
       - run: uv run --locked pytest -q
       - run: uv run --locked wecom demo
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+      - run: docker compose run -T --rm wecom demo
+      - run: docker compose run -T --rm wecom keygen
+      - run: docker compose run -T --rm --entrypoint test wecom -s /data/public.pem

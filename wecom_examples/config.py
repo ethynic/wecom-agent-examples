@@ -189,4 +189,4 @@ def initialize(path, section, manual):
         from .installer import install
 
         install(path.parent)
-    print(f"下一步运行 wecom doctor {section}，再运行 wecom {section}。")
+    print(f"下一步运行 uv run wecom doctor {section}，再运行 uv run wecom {section}。")

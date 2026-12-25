@@ -1,0 +1,8 @@
+*
+!wecom_examples/
+!wecom_examples/*.py
+!LICENSE
+!README.md
+!pyproject.toml
+!uv.lock
+**/__pycache__

@@ -1,0 +1,9 @@
+services:
+  wecom:
+    build: .
+    volumes:
+      - wecom-data:/data
+    stdin_open: true
+    tty: true
+volumes:
+  wecom-data:

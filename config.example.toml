@@ -1,0 +1,19 @@
+# 可删除暂时用不到的整个小节。相对路径以配置文件所在目录为准。
+[bot]
+bot_id = ""
+secret = ""
+# 也可用环境变量 WECOM_BOT_ID 和 WECOM_BOT_SECRET
+
+[archive]
+corp_id = ""
+secret = ""
+# 也可用环境变量 WECOM_CORP_ID 和 WECOM_ARCHIVE_SECRET
+# 左侧填管理后台显示的公钥版本号，右侧填对应私钥的路径
+[archive.keys]
+"1" = "private.pem"
+
+# 可选。仅在 bot --ai 或 report --ai 时调用
+[ai]
+endpoint = "http://127.0.0.1:11434/v1/chat/completions"
+model = ""
+# 需要鉴权时设置环境变量 WECOM_AI_KEY

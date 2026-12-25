@@ -1,0 +1,15 @@
+# 从仓库根目录使用 -f compose.yaml -f examples/compose.ai.yaml 加载。
+# 将完整的 [bot] 和 [ai] 写入宿主机用户主目录的 .wecom-examples/config.toml。
+services:
+  bot:
+    command: ["bot", "--ai"]
+    environment:
+      - WECOM_AI_KEY
+    volumes:
+      - type: bind
+        source: ${WECOM_CONFIG_FILE:?请指定宿主机配置文件的绝对路径}
+        target: /etc/wecom.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/app/.venv/bin/wecom", "--config", "/etc/wecom.toml"]

@@ -1,13 +1,40 @@
-# 安装、运维和故障排查
+# 部署手册
 
-[返回快速上手](../README.md)
+[返回首页](../README.md) · [机器人配置](bot.md) · [对接智能体](agent.md) · [会话归档](archive.md)
+
+| 场景 | 建议方式 | 配置和数据 |
+| --- | --- | --- |
+| 本机试用、调试接口 | [uv 或 Python](#install) | 当前用户主目录下的 `.wecom-examples` |
+| 服务器常驻、macOS 使用存档 | [Docker Compose](#docker) | Compose 项目的 `wecom-data` 命名卷，容器内为 `/data` |
+| Linux 服务器已有 Python 环境 | [systemd 用户服务](#systemd) | 运行服务的用户主目录，或指定的配置目录 |
+
+机器人需要能出站访问企微 HTTPS 和 WebSocket，模型模式还需访问指定端点。归档机需要稳定的公网出口 IP，管理员须把它加入存档可信 IP。程序不要求开放公网入站端口。请给配置、数据库和备份使用专用账号和受控存储。
 
 <a id="install"></a>
-## 安装方式
+## 1　下载安装
 
-**uv**　推荐在源码根目录运行 `uv run wecom --help`。使用锁定依赖运行 `uv sync --locked`，再用 `uv run --locked wecom demo` 验证。支持 Python 3.11 及以上，建议选用 3.12。
+```bash
+git clone https://github.com/ethynic/wecom-agent-examples.git
+cd wecom-agent-examples
+```
 
-**已有 Python**　在源码目录安装到独立环境。后续把 README 中的 `uv run wecom` 换成对应的可执行文件路径。
+也可以[下载源码 ZIP](https://github.com/ethynic/wecom-agent-examples/archive/refs/heads/main.zip)，解压并进入含 `pyproject.toml` 的目录。可用 uv、pip 或 Docker 安装。使用 Docker 可直接跳至[第 3 节](#docker)。
+
+### 用 uv 安装
+
+[安装 uv](https://docs.astral.sh/uv/getting-started/installation/) 后重新打开终端。Windows 可用 `winget install --id astral-sh.uv -e`，macOS 已安装 Homebrew 时可用 `brew install uv`。执行
+
+```bash
+uv --version
+uv sync --locked --python 3.12
+uv run wecom demo
+```
+
+uv 会准备 Python 和锁定版本的依赖。出现 `pong` 和三条虚构的待办线索即可继续。实际启动命令见[机器人指南](bot.md)和[归档指南](archive.md)。在本机同时运行两个功能时各开一个终端，不要重复启动同一个机器人或同一企业的同步任务。
+
+### 已有 Python，使用 pip
+
+需要 Python 3.11 及以上，建议使用 3.12。下面在独立虚拟环境中安装。后续将指南中的 `uv run wecom` 替换为相应的可执行文件路径。若要运行 `examples/agent.py`，将 `uv run python` 换成虚拟环境的 Python。
 
 Windows PowerShell
 
@@ -25,66 +52,174 @@ python3 -m venv .venv
 .venv/bin/wecom demo
 ```
 
-**Docker Compose**　在仓库目录执行。数据保存在项目专用的 `wecom-data` 命名卷，容器内路径为 `/data`。删除卷会同时删除私钥和归档，请事先备份。服务不需要对外暴露端口。
+<a id="env"></a>
+## 2　配置文件、环境变量和数据位置
+
+宿主机默认使用 `~/.wecom-examples/config.toml`。Windows PowerShell 可用 `notepad "$HOME\.wecom-examples\config.toml"` 打开向导生成的文件。Linux 可用 `nano ~/.wecom-examples/config.toml`。只启用需要的配置节，见[模板](../config.example.toml)。
+
+指定其他文件时，`--config` 写在子命令之前，并在以后每条命令中使用相同路径。
 
 ```bash
-docker compose build
+uv run wecom --config ./config.toml init bot
+uv run wecom --config ./config.toml doctor bot
+uv run wecom --config ./config.toml bot
+```
+
+相对私钥路径以配置文件所在目录为准。同目录下的 `sdk/` 存放自动下载的 SDK，`*.sqlite3` 存放明文消息和同步进度，每个企业一份。切换工作账号或配置目录可能会打开新的空库。不同企业建议分别使用独立目录。
+
+| 非空环境变量 | 覆盖的字段 |
+| --- | --- |
+| `WECOM_BOT_ID`、`WECOM_BOT_SECRET` | `[bot]` 的 `bot_id`、`secret` |
+| `WECOM_CORP_ID`、`WECOM_ARCHIVE_SECRET` | `[archive]` 的 `corp_id`、`secret` |
+| `WECOM_AI_KEY` | 模型服务 Bearer Token，仅在请求模型时使用 |
+
+向导会把填写的凭据保存到本地文件。只用环境变量注入凭据时可跳过向导，存档仍需 `[archive.keys]`，智能体仍需 `[ai]`。本机终端设置的变量不会自动传入 systemd 或容器。更换配置后重启对应服务。
+
+<a id="docker"></a>
+## 3　Docker Compose 初始化
+
+安装 Docker 和 Compose 插件，保持在同一项目目录运行以下命令。容器使用独立命名卷，宿主机上已有的配置不会自动导入。生产部署请固定项目目录名或始终指定同一个 Compose 项目名，防止意外切换到新卷。
+
+```bash
+docker compose version
+docker compose build wecom
 docker compose run --rm wecom demo
+```
+
+`wecom` 用于交互式命令。`run --rm` 退出后会移除临时容器，但保留数据卷。只运行 `docker compose up` 会执行演示，**常驻运行要显式指定服务名**。
+
+### 扫码或手动配置机器人
+
+```bash
 docker compose run --rm wecom init bot
+docker compose run --rm wecom doctor bot
 docker compose run --rm wecom bot
 ```
 
-存档可执行 `docker compose run --rm wecom init archive`。当向导要求填写公钥时，保持终端开启，在第二个终端运行 `docker compose run --rm --entrypoint cat wecom /data/public.pem`。粘贴公钥后回到向导。再运行 `docker compose run --rm wecom doctor archive --online`，确认后执行 `docker compose run --rm wecom archive --watch 30`。容器的 127.0.0.1 指容器自身。
+已有凭据时把第一行换成 `docker compose run --rm wecom init bot --manual`。等「已认证」后完成[单聊和群聊验收](bot.md#verify)，然后按 Ctrl+C 结束前台实例。
 
-## 机器人设置
+### 配置会话存档
 
-- 企业微信工作台进入「智能机器人」，选择创建机器人，选择 API 模式，使用长连接，填写名称、可见范围，保存并获取 Bot ID 和 Secret。若没有创建权限，请管理员操作。群 Webhook 地址不能填在这里。
-- 扫码等待约五分钟。终端折行时可在自己电脑上打开提示的临时链接再扫码。若企微拒绝创建或接口有变，使用 `init bot --manual`。不要在共享终端或被录屏时扫码。
-- `doctor bot` 仅检查必填项。`bot` 显示「已认证」才表示订阅成功。同一机器人只保留一个运行实例。连接建立后掉线会尝试重连，首次认证失败会退出。
-- 只处理企微投递的普通文本回调。默认群消息触发由企微的 @ 机制决定。使用常规机器人接收设置，勿启用全量群消息推送。图片、文件、引用里的额外内容及智能助理代调不处理。
-- 通过 msgid 在当前进程中保留最多一万条、十分钟的去重记录。进程重启后记录清空。若回执不明，不会主动重发。需要多实例或严格去重时请接入持久化队列。
+先按[管理员准备步骤](archive.md#admin)确认授权范围。首次开通时在容器生成密钥，第二条命令只显示公钥。
 
-<a id="keys"></a>
-## 存档密钥和管理后台
-
-1. 在「我的企业」查找企业 ID。会话内容存档配置处获取专用 Secret，按实际部署环境添加可信 IP。云主机可能经过 NAT，确认企微看到的公网出口地址。后台菜单可能因版本和权限不同而变化。
-2. 有旧密钥时，用与后台公钥相配的 RSA 2048 位无口令 PEM 私钥。输入绝对路径最直观。企业私钥由企业保管，无法仅靠 Secret 恢复。不要为测试覆盖已上线的公钥。
-3. 新建密钥时，程序会拒绝覆盖已有文件。上传公钥需包含 BEGIN PUBLIC KEY 和 END PUBLIC KEY 两行。私钥仅保存在受控机器。若向导中途退出，可重跑并填已有的 `private.pem`。
-4. 轮换密钥时，先备份，另建目录生成新密钥，例如 `uv run wecom --config ./next/config.toml keygen`。添加公钥后按真实版本号配置，保留仍需使用的旧私钥。再次运行初始化会替换对应配置节，轮换请直接编辑文件。
-
-```toml
-[archive.keys]
-"1" = "private.pem"
-"2" = "next/private.pem"
+```bash
+docker compose run --rm wecom keygen
+docker compose run --rm --entrypoint cat wecom /data/public.pem
 ```
 
-向导保存后检查配置时，`doctor archive` 只加载密钥和运行 SDK 本地初始化。`doctor archive --online` 从 seq 0 尝试读取一条，若有数据会解密校验，不写入 SQLite。这只能验证该条涉及的密钥版本。正式同步会保存授权范围内所有返回的消息类型，包括非文本和事件。附件只按需下载，不自动打开。
+把公钥保存到后台并记录版本号。首次开通已生成私钥，向导询问私钥路径时填写 `private.pem`。已有存档服务时跳过生成步骤，可按下方迁移方法导入原配置及私钥。不要将宿主机路径直接填进容器。
 
-<a id="env"></a>
-## 环境变量
+```bash
+docker compose run --rm wecom init archive
+docker compose run --rm wecom doctor archive --online
+```
 
-运行时非空环境变量优先于同名配置字段，适合由密钥管理服务注入。向导把输入值保存在配置文件中。完全依赖环境变量时可跳过向导，存档仍需配置 `[archive.keys]`。
+确认检查正常且允许落盘后，执行 `docker compose run --rm wecom archive`。已有数据时可用 `docker compose run --rm wecom report --limit 20` 在受控终端查看待办线索。附件要写入持久化目录，例如 `docker compose run --rm wecom media 123 /data/photo.jpg`，用实际 seq 替换 123。
 
-| 变量 | 用途 |
+### 可选　从宿主机导入已有配置和密钥
+
+只在**空卷**中操作。先停掉旧服务。把要迁移的 `config.toml`、引用的 PEM 文件和需要保留的 SQLite 数据库放在宿主机上的专用目录。确保私钥使用相对路径并保留目录结构，不要复制不同平台的 SDK 或无关文件。以下示例用 Linux / macOS 的 Bash，在项目目录执行。容器账号 UID 为 10001，需要对源文件有只读权限。
+
+```bash
+docker compose run --rm -v "$HOME/wecom-import:/import:ro" --entrypoint sh wecom -ec '
+  test -f /import/config.toml
+  test -z "$(ls -A /data)"
+  umask 077
+  cp -R /import/. /data/
+'
+```
+
+之后按启用的功能运行 `doctor bot` 或 `doctor archive`。若因权限不足失败，请为部署账号单独授权，不要把私钥改成所有人可读。
+
+<a id="services"></a>
+## 4　后台运行和日志
+
+[compose.yaml](../compose.yaml) 提供两个常驻服务。只启动已完成配置的服务。它们与向导共用数据卷，配置了 `restart: unless-stopped`。
+
+| 操作 | 机器人 | 存档 |
+| --- | --- | --- |
+| 构建并启动 | `docker compose up -d --build bot` | `docker compose up -d --build archive` |
+| 查看最近日志并跟踪 | `docker compose logs --tail 30 -f bot` | `docker compose logs --tail 30 -f archive` |
+| 修改卷内配置后重启 | `docker compose restart bot` | `docker compose restart archive` |
+| 停止 | `docker compose stop bot` | `docker compose stop archive` |
+
+退出日志跟踪不会停止后台服务。两者都已配置时可以执行 `docker compose up -d --build bot archive`。机器人日志应出现「已认证」，再用测试会话核验收发。存档默认每次拉到空批后等待 30 秒。检查日志是否持续输出进度，长期没有新消息时 seq 可以不变。
+
+### Docker 中启用智能体
+
+先在宿主机准备包含 `[bot]` 和 `[ai]` 的完整配置文件，按[智能体指南](agent.md#connect)验证端点。容器中的 `127.0.0.1` 指容器本身，访问其他机器上的服务请使用容器可达的 HTTPS 地址。
+
+[智能体覆盖文件](../examples/compose.ai.yaml)会把宿主机配置只读挂载到 `/etc/wecom.toml`，机器人使用它取代卷内配置。它同时把启动终端的 `WECOM_AI_KEY` 传给机器人。令牌按需设置，配置文件必须允许容器账号只读访问。
+
+先指定宿主机配置文件的绝对路径。Bash 用 `export WECOM_CONFIG_FILE="$HOME/.wecom-examples/config.toml"`，PowerShell 用 `$env:WECOM_CONFIG_FILE = "$HOME\.wecom-examples\config.toml"`。然后执行
+
+```bash
+docker compose -f compose.yaml -f examples/compose.ai.yaml up -d --build --force-recreate bot
+docker compose logs --tail 30 -f bot
+```
+
+更新密钥、替换宿主机配置或升级镜像时，重复第一行。恢复普通模式前先确认卷内有 `[bot]`，再运行 `docker compose up -d --force-recreate bot`。
+
+<a id="systemd"></a>
+## 5　Linux 不使用 Docker 时，用 systemd 常驻
+
+以下为用户级服务，假设仓库位于 `~/wecom-agent-examples`。先用同一个 Linux 用户完成 uv 安装和前台验收，停掉前台进程。若实际目录不同，同时修改下面的工作目录和可执行文件路径。
+
+创建目录 `mkdir -p ~/.config/systemd/user`，保存以下内容为 `~/.config/systemd/user/wecom-bot.service`。
+
+```ini
+[Unit]
+Description=WeCom bot
+
+[Service]
+WorkingDirectory=%h/wecom-agent-examples
+ExecStart=%h/wecom-agent-examples/.venv/bin/wecom bot
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=60
+UMask=0077
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now wecom-bot.service
+journalctl --user -u wecom-bot.service -n 30 -f
+```
+
+- 若需要常驻归档，另存一份为 `wecom-archive.service`，把描述换成 `WeCom archive`，把 `ExecStart` 末尾的 `bot` 换成 `archive --watch 30`，再用新服务名执行上面三条命令。
+- 开启问答时将机器人命令末尾改为 `bot --ai`。若需令牌，可在 `[Service]` 中加入 `EnvironmentFile=%h/.config/wecom.env`，文件内填写 `WECOM_AI_KEY=实际令牌` 并限制权限为 600。修改单元后重新加载并执行 `systemctl --user restart wecom-bot.service`。
+- 用户退出后仍需运行时，由管理员确认用户服务可以常驻，例如为部署用户启用 `loginctl enable-linger`。停用服务使用 `systemctl --user disable --now wecom-bot.service`。
+
+<a id="backup"></a>
+## 6　备份、更新和恢复
+
+1. **先停写。** 停止机器人和归档服务，记录最后的 seq、当前版本和配置位置。确认没有其他进程写入 SQLite。
+2. **备份到受控存储。** 保存完整配置目录、各版私钥、数据库、附件及额外引用的文件。宿主机配置和外部密钥需单独备份。Docker 请备份 `wecom-data` 卷，勿执行 `docker compose down -v`。下方为 Linux / macOS 示例，先准备有写权限的加密备份目录。
+3. **更新。** Git 安装执行 `git pull --ff-only`，uv 安装再执行 `uv sync --locked`，pip 安装重新运行安装命令。Docker 按原模式执行含 `--build` 的启动命令。
+4. **恢复。** 停止服务后还原原目录或恢复到新空卷，确保运行账号可读写。先执行对应的 `doctor`，再核对 `export --limit 1` 的已存记录。启动后确认归档从原进度继续，机器人能回复。若升级有误，使用此前版本和对应备份恢复。
+
+Docker 卷备份示例。此命令只打包卷内数据，打包文件本身没有加密。请将示例中的路径换成实际受控目录，确保容器账号能写入。
+
+```bash
+docker compose run --rm -v "$HOME/wecom-backup:/backup" --entrypoint sh wecom -ec '
+  umask 077
+  tar -C /data -czf "/backup/wecom-$(date +%Y%m%d-%H%M%S).tgz" .
+'
+```
+
+恢复前核对备份来源及内容，在受控的空目录解包，按上面的空卷导入步骤还原。定期演练恢复，监控容器反复重启、磁盘空间、最后成功同步时间及出站网络。
+
+## 7　常见问题
+
+| 现象 | 优先检查 |
 | --- | --- |
-| `WECOM_BOT_ID`、`WECOM_BOT_SECRET` | 机器人 ID 和 Secret |
-| `WECOM_CORP_ID`、`WECOM_ARCHIVE_SECRET` | 企业 ID 和会话存档 Secret |
-| `WECOM_AI_KEY` | 只在启用模型时作为 Bearer Token 提交 |
+| 机器人无法连接、只有固定回复 | [机器人验收表](bot.md#verify)和[智能体端点检查](agent.md#connect) |
+| 归档解密失败、一直为 0 | [存档配置、密钥版本和故障排查](archive.md) |
+| 服务启动后看不到之前配置 | 确认用户主目录、`--config`、容器卷和 Compose 项目名一致 |
+| 容器不断重启 | 先停止对应服务，检查日志和凭据，再用 `docker compose run --rm wecom doctor bot` 或 `doctor archive` 定位 |
+| 首次构建失败 | 确认能访问 Docker Hub、GHCR 和 PyPI，归档另需访问企微 SDK 下载站点。不要关闭 TLS 校验 |
 
-请从可信来源加载配置，特别是模型 endpoint。除回环地址外仅接受 HTTPS。不要把密钥作为命令行参数。指定配置路径请放在子命令之前，且在之后的每条命令中保持一致。
-
-## 同步和排错
-
-| 现象 | 怎么处理 |
-| --- | --- |
-| SDK 下载失败 | 从[企微开发文档](https://developer.work.weixin.qq.com/document/path/91774)下载本平台 v4 压缩包，无需解压，执行 `uv run wecom sdk --file 文件路径`。仅接受[已固定摘要的版本](../wecom_examples/installer.py)。 |
-| SDK 加载失败 | 确认使用 64 位 Python。Windows 检查 x64 Visual C++ 运行库。Linux 建议使用 Ubuntu 或 Debian 等 glibc 环境，检查 CA 根证书和动态库依赖。 |
-| 在线试拉报错 | 核对企业 ID、存档 Secret 和出口 IP。确认在配置的企业中已开通目标员工。记录错误码并查阅[官方错误说明](https://developer.work.weixin.qq.com/document/path/91551)。 |
-| 试拉为空 | 检查开通时间、可拉取窗口、成员范围和客户授权。用已获授权的测试会话产生一条新的测试消息，再检查。 |
-| 解密失败或版本缺失 | 按报错的公钥版本号核对私钥。修复后重新运行，失败批次的进度不会前移。不要删除数据库跳过错误。 |
-| 数据没有更新 | 核对配置路径和企业 ID。同一企业只启动一个同步进程。`--limit` 在 archive 中表示每批条数，在 export/report 中表示最近记录数。 |
-| 模型没有应答 | 检查完整 Chat Completions URL、模型名称、鉴权和网络。只使用受信任的模型端点。 |
-
-`archive --watch 30` 是前台任务。网络、密钥或 SDK 错误会让进程非零退出，便于服务管理器报警和重启。部署时可用 systemd 的 `Restart=on-failure` 和 `RestartSec=60`，监控最后成功时间和磁盘空间。SDK 在子进程执行，单次解密超时会结束子进程，未提交的一批将重试。不要依赖企微长期保存待拉取的数据。
-
-数据库文件名按企业 ID 的 SHA-256 区分。文件名不能保护数据库内容。使用专用系统账号，限制目录访问，配置磁盘加密，按实际授权、撤回与保留要求处理本地副本。导出和待办报告可能含敏感数据，避免写进持续集成日志或共享目录。离线摘录只匹配关键词，不对历史撤回、拒绝或跨批次闭环做判断。
+开发者可在项目根目录执行 `uv run --locked pytest -q`、`uv run --locked ruff check` 和 `uv run --locked ruff format --check` 复核代码。

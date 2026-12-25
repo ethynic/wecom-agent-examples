@@ -25,7 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose build
+      - run: docker compose --profile bot --profile archive config --quiet
+      - run: docker compose --profile bot --profile archive build
       - run: docker compose run -T --rm wecom demo
       - run: docker compose run -T --rm wecom keygen
       - run: docker compose run -T --rm --entrypoint test wecom -s /data/public.pem
+      - run: docker compose run -T --rm archive demo
+      - run: docker compose run -T --rm --entrypoint test bot -s /data/public.pem
+      - name: Check agent configuration mount with synthetic credentials
+        run: |
+          export WECOM_CONFIG_FILE="$RUNNER_TEMP/bot-config.toml"
+          printf '[bot]\nbot_id="example"\nsecret="example"\n' > "$WECOM_CONFIG_FILE"
+          chmod 644 "$WECOM_CONFIG_FILE"
+          docker compose -f compose.yaml -f examples/compose.ai.yaml run -T --rm bot doctor bot

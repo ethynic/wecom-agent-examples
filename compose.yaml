@@ -1,9 +1,27 @@
+x-wecom: &wecom
+  build: .
+  volumes:
+    - wecom-data:/data
+
 services:
+  # 交互式向导和单次命令。不指定命令时运行离线演示。
   wecom:
-    build: .
-    volumes:
-      - wecom-data:/data
+    <<: *wecom
     stdin_open: true
     tty: true
+
+  # 显式指定服务名时才启动。凭据和进度沿用向导使用的卷。
+  bot:
+    <<: *wecom
+    profiles: [bot]
+    command: ["bot"]
+    restart: unless-stopped
+
+  archive:
+    <<: *wecom
+    profiles: [archive]
+    command: ["archive", "--watch", "30"]
+    restart: unless-stopped
+
 volumes:
   wecom-data:

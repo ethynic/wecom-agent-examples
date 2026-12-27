@@ -32,6 +32,18 @@ jobs:
       - run: docker compose run -T --rm --entrypoint test wecom -s /data/public.pem
       - run: docker compose run -T --rm archive demo
       - run: docker compose run -T --rm --entrypoint test bot -s /data/public.pem
+      - name: Check archive CA mount without contacting WeCom
+        env:
+          WECOM_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+        run: |
+          docker compose -f compose.yaml -f examples/compose.ca.yaml run -T --rm \
+            --entrypoint /app/.venv/bin/python archive -c '
+          import ssl
+          from wecom_examples.archive_tls import archive_tls
+          path, context = archive_tls()
+          assert path == b"/etc/wecom-ca.pem"
+          assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+          '
       - name: Check agent configuration mount with synthetic credentials
         run: |
           export WECOM_CONFIG_FILE="$RUNNER_TEMP/bot-config.toml"

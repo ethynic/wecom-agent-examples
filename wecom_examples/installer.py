@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from urllib.request import urlopen
 
+from .archive_tls import archive_tls
 from .config import Problem, save
 
 BASE = "https://wwcdn.weixin.qq.com/node/wwcomm/"
@@ -52,7 +53,8 @@ def install(folder, package=None):
             raw = package.read_bytes()
         else:
             print("正在下载企业微信会话存档 SDK v4 …", file=sys.stderr)
-            with urlopen(BASE + name, timeout=60) as r:
+            _, context = archive_tls()
+            with urlopen(BASE + name, timeout=60, context=context) as r:
                 raw = r.read(100 * 1024**2)
         data = io.BytesIO(raw)
         if name.endswith(".zip"):

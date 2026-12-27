@@ -72,6 +72,12 @@ secret = "替换为存档专用 Secret"
 
 ## 4　分两步确认权限和解密
 
+**Linux 和 Docker 默认无需手动指定 CA。** 程序会把可用的 CA 证书包路径传给存档 SDK v4，用于验证企微服务端的 HTTPS 证书。若设置了 `SSL_CERT_FILE`，程序只使用该文件。否则先检查系统默认证书包，缺失或无法加载时使用随依赖安装的 `certifi`。企业代理、自定义根证书和容器挂载请看[部署手册](guide.md#archive-ca)。
+
+CA 证书包用于校验网络连接，`public.pem` 和 `private.pem` 用于存档消息加解密。不要将这两个文件配置成 `SSL_CERT_FILE`，也无需为网络错误轮换存档密钥。
+
+按需逐条运行。第一条只检查本地环境，缺少 SDK 时会下载。第二条会调用真实企业接口，开通并获得授权后再执行。
+
 ```bash
 uv run wecom doctor archive
 uv run wecom doctor archive --online
@@ -79,7 +85,7 @@ uv run wecom doctor archive --online
 
 | 输出 | 能确认什么 | 接下来做什么 |
 | --- | --- | --- |
-| 存档凭据格式、私钥和 SDK 初始化通过 | 文件能读取，SDK 可加载。首次运行可能联网下载 SDK | 继续在线检查 |
+| 存档凭据格式、私钥和 SDK 初始化通过 | 文件能读取，SDK 可加载，Linux 下 CA 包可解析。尚未验证网络和企业权限 | 继续在线检查 |
 | 试拉成功，无可用消息 | 接口能访问，尚未验证私钥 | 在已授权的测试会话产生一条新消息，稍后重试 |
 | 试拉和解密成功 | 由 seq 0 开始取到的一条消息可以解密 | 确认数据目录受控后开始同步。其他版本私钥仍需在实际同步中验证 |
 
@@ -123,7 +129,10 @@ uv run wecom report --limit 30
 | 现象 | 下一步 |
 | --- | --- |
 | 无法获取 SDK 或校验失败 | 用程序提示的官方链接下载对应系统和架构的 v4 原始压缩包，运行 `uv run wecom sdk --file ./文件名`。只接受[固定版本和摘要](../wecom_examples/installer.py)，请勿绕过校验 |
-| SDK 加载失败 | 核对 64 位架构、系统运行库和 CA 证书。Linux 可用 Debian 或 Ubuntu。先运行 `uv run wecom sdk` 单独检查 |
+| SDK 加载失败 | 核对 64 位架构和系统运行库。Linux 可用 Debian 或 Ubuntu。先运行 `uv run wecom sdk` 单独检查 |
+| CA 包无法加载、curl 77 或 `SSL_CACERT_BADFILE` | 检查文件路径、PEM 格式和进程读取权限。容器内请用容器路径。见[Linux CA 排查](guide.md#archive-ca) |
+| `10001` 网络错误 | 先检查网络、DNS、代理和证书链。此错误码不能单独确定是 CA 问题 |
+| `301052` 会话存档服务已过期 | 联系管理员核对服务有效期。更换证书或私钥无法恢复已过期服务。见[官方错误码](https://developer.work.weixin.qq.com/document/path/90313) |
 | 在线检查报错 | 按错误码核对企业、专用 Secret、可信出口 IP 和开通状态，参考[企微存档常见问题](https://developer.work.weixin.qq.com/document/path/91552) |
 | 缺少版本或解密失败 | 对照报错中的版本号确认私钥映射。若只有旧记录失败，也要补齐对应版本 |
 | 同步一直为 0 | 检查成员、授权、会话时间以及当前企业的进度。已同步的记录不会重复拉取，用 `export` 查本地库 |

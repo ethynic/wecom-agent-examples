@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import os
 
+from .archive_tls import archive_tls
 from .config import Problem
 
 
@@ -37,6 +38,12 @@ def _bind(path):
 
 
 def _check(code, method):
+    if code == 10001:
+        raise Problem(
+            f"企微 {method} 返回网络错误 10001，请检查网络、代理和 CA 证书。Linux 下请核对 SSL_CERT_FILE。"
+        )
+    if code == 301052:
+        raise Problem(f"企微 {method} 返回 301052，会话存档服务已过期，请联系管理员。")
     if code:
         raise Problem(f"企微 {method} 返回错误码 {code}，请检查凭据、可信 IP 和密钥版本。")
 
@@ -95,12 +102,13 @@ def _worker(conn, path, corp_id, secret):
         with open(os.devnull, "wb") as sink:
             for fd in (1, 2):
                 os.dup2(sink.fileno(), fd)
+        cert_path, _ = archive_tls()
         lib = _bind(path)
         handle = lib.NewSdk()
         if not handle:
             raise Problem("NewSdk 初始化失败。")
         try:
-            _check(lib.Init(handle, corp_id.encode(), secret.encode(), b""), "Init")
+            _check(lib.Init(handle, corp_id.encode(), secret.encode(), cert_path), "Init")
             conn.send((True, None))
             while (request := conn.recv()) is not None:
                 conn.send((True, _request(lib, handle, *request)))

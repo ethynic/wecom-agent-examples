@@ -1,0 +1,17 @@
+# 将同一份受信任的 PEM 证书包提供给初始化命令和常驻归档进程。
+x-archive-ca: &archive-ca
+  environment:
+    SSL_CERT_FILE: /etc/wecom-ca.pem
+  volumes:
+    - type: bind
+      source: ${WECOM_CA_BUNDLE:?请提供宿主机 CA 证书包的绝对路径}
+      target: /etc/wecom-ca.pem
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  wecom:
+    <<: *archive-ca
+  archive:
+    <<: *archive-ca

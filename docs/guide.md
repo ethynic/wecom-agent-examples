@@ -67,13 +67,56 @@ uv run wecom --config ./config.toml bot
 
 相对私钥路径以配置文件所在目录为准。同目录下的 `sdk/` 存放自动下载的 SDK，`*.sqlite3` 存放明文消息和同步进度，每个企业一份。切换工作账号或配置目录可能会打开新的空库。不同企业建议分别使用独立目录。
 
-| 非空环境变量 | 覆盖的字段 |
+| 非空环境变量 | 用途 |
 | --- | --- |
 | `WECOM_BOT_ID`、`WECOM_BOT_SECRET` | `[bot]` 的 `bot_id`、`secret` |
 | `WECOM_CORP_ID`、`WECOM_ARCHIVE_SECRET` | `[archive]` 的 `corp_id`、`secret` |
 | `WECOM_AI_KEY` | 模型服务 Bearer Token，仅在请求模型时使用 |
+| `SSL_CERT_FILE` | Linux 下覆盖存档 SDK 和 SDK 下载所用的 CA 证书包，也可能影响同进程中的其他 HTTPS 客户端 |
 
 向导会把填写的凭据保存到本地文件。只用环境变量注入凭据时可跳过向导，存档仍需 `[archive.keys]`，智能体仍需 `[ai]`。本机终端设置的变量不会自动传入 systemd 或容器。更换配置后重启对应服务。
+
+<a id="archive-ca"></a>
+### Linux 和容器中的 CA 证书
+
+更新到包含本修复的源码后，重启归档进程。Docker 用户还需重新构建镜像。已发布的 v0.1.0 安装包不包含此修复。使用系统公共证书时通常无需配置，Windows 版 SDK 继续使用原有默认设置。
+
+Linux 下下载 SDK、初始化归档和下载附件都使用相同的证书选择规则。
+
+1. 如果显式设置了非空 `SSL_CERT_FILE`，只使用指定文件。文件不存在、不可读或无法解析时直接报错。
+2. 未指定时，优先使用 Python/OpenSSL 找到的系统 CA 文件。找不到可加载的文件时使用 `certifi`。两者都不可用时停止并提示修复。
+3. 如果文件可加载但服务端证书链校验失败，程序不会切换证书包或禁用 TLS 校验。请确认系统时间、代理和企业信任链。
+
+**在部署账号下检查。** 第一行只读取本机证书包并打印路径，不访问网络。第二行会在缺少 SDK 时下载并校验官方库，随后使用示例参数初始化，不调用企业接口。通过这两项检查仍需另外验证实际网络连通性。
+
+```bash
+uv run python -c "import os; from wecom_examples.archive_tls import archive_tls; print(os.fsdecode(archive_tls()[0]))"
+uv run wecom sdk
+```
+
+**需要企业根证书时**，向管理员取得包含所需公共根和企业根的可信 PEM 证书包，确保运行账号可读。请指定文件的绝对路径，不能指向目录、存档公钥或私钥。以下路径为示例。
+
+```bash
+export SSL_CERT_FILE=/etc/wecom/ca-bundle.pem
+uv run wecom sdk
+```
+
+恢复自动选择时执行 `unset SSL_CERT_FILE`，再重启进程。系统证书包缺失时，可通过发行版包管理器安装或更新 `ca-certificates`。若 `certifi` 也缺失，请在项目目录运行 `uv sync --locked` 修复依赖。
+
+**systemd 用户服务**　在[归档服务](#systemd)的 `[Service]` 下添加 `Environment=SSL_CERT_FILE=/etc/wecom/ca-bundle.pem`，执行 `systemctl --user daemon-reload` 和 `systemctl --user restart wecom-archive.service`。仅在终端 export 不会修改已运行的服务。
+
+**Docker Compose**　需要自定义证书时，先完成[容器构建](#docker)，再用[证书挂载示例](../examples/compose.ca.yaml)。宿主机的 `WECOM_CA_BUNDLE` 指向真实文件，Compose 将其只读挂载到 `/etc/wecom-ca.pem`，并在容器内设置 `SSL_CERT_FILE`。确保 UID 10001 能读该文件。
+
+```bash
+export WECOM_CA_BUNDLE=/etc/wecom/ca-bundle.pem
+docker compose -f compose.yaml -f examples/compose.ca.yaml run --rm wecom sdk
+```
+
+后续 `init archive`、`doctor archive` 和 `media` 等临时命令也要带上这两个 `-f` 参数。完成存档配置后，使用以下命令部署。更换证书后再次执行，确保容器读到新文件。
+
+```bash
+docker compose -f compose.yaml -f examples/compose.ca.yaml up -d --build --force-recreate archive
+```
 
 <a id="docker"></a>
 ## 3　Docker Compose 初始化
@@ -217,6 +260,7 @@ docker compose run --rm -v "$HOME/wecom-backup:/backup" --entrypoint sh wecom -e
 | 现象 | 优先检查 |
 | --- | --- |
 | 机器人无法连接、只有固定回复 | [机器人验收表](bot.md#verify)和[智能体端点检查](agent.md#connect) |
+| curl 77、`SSL_CACERT_BADFILE` 或 `10001` | 参见 [Linux CA 证书](#archive-ca)。`10001` 也可能由其他网络故障引起 |
 | 归档解密失败、一直为 0 | [存档配置、密钥版本和故障排查](archive.md) |
 | 服务启动后看不到之前配置 | 确认用户主目录、`--config`、容器卷和 Compose 项目名一致 |
 | 容器不断重启 | 先停止对应服务，检查日志和凭据，再用 `docker compose run --rm wecom doctor bot` 或 `doctor archive` 定位 |
